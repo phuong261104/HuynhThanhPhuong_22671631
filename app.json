@@ -1,19 +1,34 @@
 {
-  "scheme": "acme",
-  "userInterfaceStyle": "automatic",
-  "orientation": "default",
-  "web": {
-    "output": "static"
-  },
-  "plugins": [
-    [
-      "expo-router",
-      {
-        "origin": "https://n"
-      }
+  "expo": {
+    "scheme": "acme",
+    "userInterfaceStyle": "automatic",
+    "orientation": "default",
+    "version": "1.0.0",
+    "web": {
+      "output": "static"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "origin": "https://n"
+        }
+      ],
+      "expo-sqlite"
     ],
-    "expo-sqlite"
-  ],
-  "name": "Bai4",
-  "slug": "Bai4"
+    "name": "Bai4",
+    "slug": "Bai4",
+    "android": {
+      "package": "com.bai4.app",
+      "versionCode": 1
+    },
+    "extra": {
+      "router": {
+        "origin": "https://n"
+      },
+      "eas": {
+        "projectId": "7471e095-8c2b-4658-a239-a72b82e94ce4"
+      }
+    }
+  }
 }
