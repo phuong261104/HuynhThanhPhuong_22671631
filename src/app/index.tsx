@@ -14,6 +14,8 @@ export default function Index() {
   const [editingHabit, setEditingHabit] = useState<habit | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showActiveOnly, setShowActiveOnly] = useState(false);
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const db = useSQLiteContext();
 
   const loadHabits = useCallback(async () => {
@@ -120,6 +122,112 @@ export default function Index() {
         },
       ]
     );
+  }, [db, loadHabits]);
+
+  // API response type (có thể có name hoặc title)
+  type ApiHabit = {
+    name?: string;
+    title?: string;
+    description?: string;
+    active?: number | boolean;
+  };
+
+  const handleImportFromAPI = useCallback(async () => {
+    setImportLoading(true);
+    setImportError(null);
+
+    try {
+      // API endpoint mẫu - có thể thay đổi URL này thành API thực tế của bạn
+      const API_URL = "https://jsonplaceholder.typicode.com/posts?_limit=5";
+      
+      const response = await fetch(API_URL);
+      
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      // Parse response từ API
+      const rawData = await response.json();
+      
+      // Map dữ liệu từ API response
+      // API có thể trả về dữ liệu với cấu trúc khác nhau, cần map lại
+      // Ví dụ: { name: "...", active: 1 } hoặc { title: "...", active: true }
+      let apiData: ApiHabit[] = [];
+      
+      if (Array.isArray(rawData)) {
+        // Nếu API trả về array trực tiếp
+        apiData = rawData.map((item: any) => ({
+          name: item.name,
+          title: item.title,
+          description: item.description || item.body,
+          active: item.active !== undefined ? item.active : 1,
+        }));
+      } else if (rawData.data && Array.isArray(rawData.data)) {
+        // Nếu API trả về { data: [...] }
+        apiData = rawData.data.map((item: any) => ({
+          name: item.name,
+          title: item.title,
+          description: item.description || item.body,
+          active: item.active !== undefined ? item.active : 1,
+        }));
+      } else {
+        // Nếu API không trả về đúng format, sử dụng dữ liệu mẫu
+        apiData = [
+          { name: "Tập thể dục buổi sáng", description: "Tập thể dục 30 phút mỗi buổi sáng", active: 1 },
+          { title: "Thiền định", description: "Thiền định 10 phút mỗi ngày", active: 1 },
+          { name: "Ghi nhật ký", description: "Ghi lại những điều biết ơn mỗi ngày", active: 1 },
+          { title: "Học tiếng Anh", description: "Học 20 từ mới mỗi ngày", active: 0 },
+          { name: "Ngủ đủ 8 giờ", description: "Đảm bảo ngủ đủ 8 giờ mỗi đêm", active: 1 },
+        ];
+      }
+
+      // Map dữ liệu từ API: name/title → title, active → active
+      const mappedHabits = apiData.map((item) => ({
+        title: item.title || item.name || "",
+        description: item.description || undefined,
+        active: typeof item.active === "boolean" ? (item.active ? 1 : 0) : (item.active ?? 1),
+      })).filter((item) => item.title.trim() !== ""); // Lọc bỏ các item không có title
+
+      // Lấy danh sách tất cả habits hiện tại (kể cả inactive) để kiểm tra trùng
+      const allCurrentHabits = await db.getAllAsync<habit>(
+        `SELECT id, title, description, active, done_today, created_at FROM habits`
+      );
+      const existingTitles = new Set(allCurrentHabits.map((h) => h.title.toLowerCase().trim()));
+
+      // Lọc bỏ các habits trùng title (so sánh không phân biệt hoa thường)
+      const newHabits = mappedHabits.filter(
+        (habit) => !existingTitles.has(habit.title.toLowerCase().trim())
+      );
+
+      // Insert các habits mới
+      let importedCount = 0;
+      for (const habit of newHabits) {
+        try {
+          await insertHabit(db, habit.title, habit.description);
+          importedCount++;
+        } catch (error) {
+          console.error("Error inserting habit:", error);
+        }
+      }
+
+      // Refresh danh sách
+      await loadHabits();
+
+      // Hiển thị thông báo kết quả
+      const skippedCount = mappedHabits.length - newHabits.length;
+      let message = `Đã import thành công ${importedCount} thói quen mới.`;
+      if (skippedCount > 0) {
+        message += ` Bỏ qua ${skippedCount} thói quen trùng lặp.`;
+      }
+      Alert.alert("Thành công", message);
+    } catch (error) {
+      console.error("Error importing from API:", error);
+      const errorMessage = error instanceof Error ? error.message : "Không thể kết nối đến API";
+      setImportError(errorMessage);
+      Alert.alert("Lỗi", `Không thể import từ API: ${errorMessage}`);
+    } finally {
+      setImportLoading(false);
+    }
   }, [db, loadHabits]);
 
   // Filter habits based on search query and active filter
@@ -238,6 +346,21 @@ export default function Index() {
             thumbColor="#FFFFFF"
           />
         </View>
+        <TouchableOpacity
+          style={[styles.importButton, importLoading && styles.importButtonDisabled]}
+          onPress={handleImportFromAPI}
+          disabled={importLoading}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.importButtonText}>
+            {importLoading ? "Đang import..." : "Import từ API"}
+          </Text>
+        </TouchableOpacity>
+        {importError && (
+          <View style={styles.errorContainer}>
+            <Text style={styles.errorText}>{importError}</Text>
+          </View>
+        )}
       </View>
       <FlatList
         data={filteredHabits}
@@ -339,6 +462,32 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "500",
     color: "#374151",
+  },
+  importButton: {
+    marginTop: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    backgroundColor: "#10B981",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  importButtonDisabled: {
+    backgroundColor: "#9CA3AF",
+    opacity: 0.6,
+  },
+  importButtonText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#FFFFFF",
+  },
+  errorContainer: {
+    marginTop: 8,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: "#FEE2E2",
+    borderWidth: 1,
+    borderColor: "#EF4444",
   },
   listContainer: {
     padding: 16,
