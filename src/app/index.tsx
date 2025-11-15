@@ -1,7 +1,7 @@
 import { View, Text, FlatList, StyleSheet, Modal, TextInput, TouchableOpacity, Alert } from "react-native";
 import { useState, useEffect } from "react";
 import { useSQLiteContext } from "expo-sqlite";
-import { getAllHabits, insertHabit, toggleDoneToday } from "@/db/db";
+import { getAllHabits, insertHabit, toggleDoneToday, updateHabit } from "@/db/db";
 import { habit } from "@/types/habit";
 
 export default function Index() {
@@ -11,6 +11,7 @@ export default function Index() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [titleError, setTitleError] = useState("");
+  const [editingHabit, setEditingHabit] = useState<habit | null>(null);
   const db = useSQLiteContext();
 
   const loadHabits = async () => {
@@ -37,16 +38,23 @@ export default function Index() {
 
     setTitleError("");
     try {
-      await insertHabit(db, title.trim(), description.trim() || undefined);
+      if (editingHabit) {
+        // Edit mode
+        await updateHabit(db, editingHabit.id, title.trim(), description.trim() || undefined);
+      } else {
+        // Add mode
+        await insertHabit(db, title.trim(), description.trim() || undefined);
+      }
       // Reset form
       setTitle("");
       setDescription("");
+      setEditingHabit(null);
       setModalVisible(false);
       // Refresh danh sách
       await loadHabits();
     } catch (error) {
-      console.error("Error adding habit:", error);
-      Alert.alert("Lỗi", "Không thể thêm thói quen mới");
+      console.error("Error saving habit:", error);
+      Alert.alert("Lỗi", editingHabit ? "Không thể cập nhật thói quen" : "Không thể thêm thói quen mới");
     }
   };
 
@@ -54,6 +62,15 @@ export default function Index() {
     setTitle("");
     setDescription("");
     setTitleError("");
+    setEditingHabit(null);
+    setModalVisible(true);
+  };
+
+  const handleEditHabit = (habit: habit) => {
+    setTitle(habit.title);
+    setDescription(habit.description || "");
+    setTitleError("");
+    setEditingHabit(habit);
     setModalVisible(true);
   };
 
@@ -62,6 +79,7 @@ export default function Index() {
     setTitle("");
     setDescription("");
     setTitleError("");
+    setEditingHabit(null);
   };
 
   const handleToggleDone = async (id: number) => {
@@ -78,15 +96,17 @@ export default function Index() {
   const renderItem = ({ item }: { item: habit }) => {
     const isDone = item.done_today === 1;
     return (
-      <TouchableOpacity
+      <View
         style={[
           styles.itemContainer,
           isDone && styles.itemContainerDone,
         ]}
-        onPress={() => handleToggleDone(item.id)}
-        activeOpacity={0.7}
       >
-        <View style={styles.itemContent}>
+        <TouchableOpacity
+          style={styles.itemContent}
+          onPress={() => handleToggleDone(item.id)}
+          activeOpacity={0.7}
+        >
           <View style={styles.itemHeader}>
             <Text style={[styles.itemTitle, isDone && styles.itemTitleDone]}>
               {item.title}
@@ -113,8 +133,15 @@ export default function Index() {
               {isDone ? "Đã hoàn thành" : "Chưa hoàn thành"}
             </Text>
           </View>
-        </View>
-      </TouchableOpacity>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.editButton}
+          onPress={() => handleEditHabit(item)}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.editButtonText}>Sửa</Text>
+        </TouchableOpacity>
+      </View>
     );
   };
 
@@ -158,7 +185,9 @@ export default function Index() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Thêm thói quen mới</Text>
+            <Text style={styles.modalTitle}>
+              {editingHabit ? "Sửa thói quen" : "Thêm thói quen mới"}
+            </Text>
             <View style={styles.formGroup}>
               <Text style={styles.label}>Tiêu đề *</Text>
               <TextInput
@@ -226,6 +255,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     borderWidth: 1,
     borderColor: "#E5E7EB",
+    flexDirection: "row",
+    alignItems: "center",
   },
   itemContainerDone: {
     backgroundColor: "#D1FAE5",
@@ -233,6 +264,7 @@ const styles = StyleSheet.create({
   },
   itemContent: {
     gap: 8,
+    flex: 1,
   },
   itemHeader: {
     flexDirection: "row",
@@ -288,6 +320,18 @@ const styles = StyleSheet.create({
   },
   notDone: {
     color: "#EF4444",
+  },
+  editButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    backgroundColor: "#3B82F6",
+    marginLeft: 12,
+  },
+  editButtonText: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#FFFFFF",
   },
   emptyContainer: {
     flex: 1,

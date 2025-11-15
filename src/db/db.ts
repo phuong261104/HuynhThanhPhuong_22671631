@@ -73,3 +73,18 @@ export const toggleDoneToday = async (
     )
 }
 
+/**
+ * Cập nhật thông tin habit (title và description)
+ */
+export const updateHabit = async (
+    db: SQLiteDatabase,
+    id: number,
+    title: string,
+    description?: string
+): Promise<void> => {
+    await db.runAsync(
+        `UPDATE habits SET title = ?, description = ? WHERE id = ?`,
+        [title, description || null, id]
+    )
+}
+
