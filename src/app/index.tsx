@@ -1,7 +1,7 @@
 import { View, Text, FlatList, StyleSheet, Modal, TextInput, TouchableOpacity, Alert } from "react-native";
 import { useState, useEffect } from "react";
 import { useSQLiteContext } from "expo-sqlite";
-import { getAllHabits, insertHabit } from "@/db/db";
+import { getAllHabits, insertHabit, toggleDoneToday } from "@/db/db";
 import { habit } from "@/types/habit";
 
 export default function Index() {
@@ -64,27 +64,57 @@ export default function Index() {
     setTitleError("");
   };
 
+  const handleToggleDone = async (id: number) => {
+    try {
+      await toggleDoneToday(db, id);
+      // Refresh danh sách
+      await loadHabits();
+    } catch (error) {
+      console.error("Error toggling done_today:", error);
+      Alert.alert("Lỗi", "Không thể cập nhật trạng thái");
+    }
+  };
+
   const renderItem = ({ item }: { item: habit }) => {
+    const isDone = item.done_today === 1;
     return (
-      <View style={styles.itemContainer}>
+      <TouchableOpacity
+        style={[
+          styles.itemContainer,
+          isDone && styles.itemContainerDone,
+        ]}
+        onPress={() => handleToggleDone(item.id)}
+        activeOpacity={0.7}
+      >
         <View style={styles.itemContent}>
-          <Text style={styles.itemTitle}>{item.title}</Text>
+          <View style={styles.itemHeader}>
+            <Text style={[styles.itemTitle, isDone && styles.itemTitleDone]}>
+              {item.title}
+            </Text>
+            {isDone && (
+              <View style={styles.checkIcon}>
+                <Text style={styles.checkIconText}>✓</Text>
+              </View>
+            )}
+          </View>
           {item.description && (
-            <Text style={styles.itemDescription}>{item.description}</Text>
+            <Text style={[styles.itemDescription, isDone && styles.itemDescriptionDone]}>
+              {item.description}
+            </Text>
           )}
           <View style={styles.statusContainer}>
             <Text style={styles.statusLabel}>Trạng thái hôm nay: </Text>
             <Text
               style={[
                 styles.statusValue,
-                item.done_today === 1 ? styles.done : styles.notDone,
+                isDone ? styles.done : styles.notDone,
               ]}
             >
-              {item.done_today === 1 ? "Đã hoàn thành" : "Chưa hoàn thành"}
+              {isDone ? "Đã hoàn thành" : "Chưa hoàn thành"}
             </Text>
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 
@@ -197,18 +227,48 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E5E7EB",
   },
+  itemContainerDone: {
+    backgroundColor: "#D1FAE5",
+    borderColor: "#10B981",
+  },
   itemContent: {
     gap: 8,
+  },
+  itemHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   itemTitle: {
     fontSize: 18,
     fontWeight: "600",
     color: "#111827",
+    flex: 1,
+  },
+  itemTitleDone: {
+    color: "#065F46",
   },
   itemDescription: {
     fontSize: 14,
     color: "#6B7280",
     lineHeight: 20,
+  },
+  itemDescriptionDone: {
+    color: "#047857",
+  },
+  checkIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "#10B981",
+    justifyContent: "center",
+    alignItems: "center",
+    marginLeft: 12,
+  },
+  checkIconText: {
+    color: "#FFFFFF",
+    fontSize: 18,
+    fontWeight: "bold",
   },
   statusContainer: {
     flexDirection: "row",

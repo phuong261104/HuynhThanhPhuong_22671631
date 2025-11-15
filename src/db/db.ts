@@ -60,3 +60,16 @@ export const insertHabit = async (
     return result.lastInsertRowId
 }
 
+/**
+ * Toggle trạng thái done_today của habit (0 ↔ 1)
+ */
+export const toggleDoneToday = async (
+    db: SQLiteDatabase,
+    id: number
+): Promise<void> => {
+    await db.runAsync(
+        `UPDATE habits SET done_today = CASE WHEN done_today = 0 THEN 1 ELSE 0 END WHERE id = ?`,
+        [id]
+    )
+}
+
