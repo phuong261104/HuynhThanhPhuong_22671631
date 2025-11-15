@@ -1,4 +1,5 @@
 import { SQLiteDatabase } from "expo-sqlite"
+import { habit } from "@/types/habit"
 
 /**
  * Khởi tạo bảng habits trong database và seed dữ liệu mẫu nếu bảng trống
@@ -31,5 +32,15 @@ export const initTable = async (db: SQLiteDatabase) => {
             ('Đọc sách 30 phút', 'Đọc sách 30 phút mỗi ngày để mở rộng kiến thức', 1, 0, ${now})`
         )
     }
+}
+
+/**
+ * Lấy danh sách tất cả habits từ database
+ */
+export const getAllHabits = async (db: SQLiteDatabase): Promise<habit[]> => {
+    const habits = await db.getAllAsync<habit>(
+        `SELECT id, title, description, active, done_today, created_at FROM habits WHERE active = 1 ORDER BY created_at DESC`
+    )
+    return habits || []
 }
 
