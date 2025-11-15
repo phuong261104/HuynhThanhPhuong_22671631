@@ -1,39 +1,36 @@
-import { View, Text, FlatList, StyleSheet, Modal, TextInput, TouchableOpacity, Alert, Switch } from "react-native";
-import { useState, useEffect, useMemo, useCallback } from "react";
-import { useSQLiteContext } from "expo-sqlite";
-import { getAllHabits, insertHabit, toggleDoneToday, updateHabit, deleteHabit } from "@/db/db";
+import { View, Text, FlatList, StyleSheet, Modal, TextInput, TouchableOpacity, Alert, Switch, RefreshControl, ActivityIndicator } from "react-native";
+import { useState, useCallback } from "react";
+import { useHabits } from "@/hooks/useHabits";
 import { habit } from "@/types/habit";
 
 export default function Index() {
-  const [habits, setHabits] = useState<habit[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    loading,
+    importLoading,
+    importError,
+    searchQuery,
+    showActiveOnly,
+    filteredHabits,
+    loadHabits,
+    addHabit,
+    updateHabitById,
+    removeHabit,
+    toggleDone,
+    importFromAPI,
+    setSearchQuery,
+    setShowActiveOnly,
+  } = useHabits();
+
   const [modalVisible, setModalVisible] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [titleError, setTitleError] = useState("");
   const [editingHabit, setEditingHabit] = useState<habit | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showActiveOnly, setShowActiveOnly] = useState(false);
-  const [importLoading, setImportLoading] = useState(false);
-  const [importError, setImportError] = useState<string | null>(null);
-  const db = useSQLiteContext();
+  const [refreshing, setRefreshing] = useState(false);
+  const [apiUrl, setApiUrl] = useState("");
+  const [showApiUrlInput, setShowApiUrlInput] = useState(false);
 
-  const loadHabits = useCallback(async () => {
-    try {
-      const data = await getAllHabits(db);
-      setHabits(data);
-    } catch (error) {
-      console.error("Error loading habits:", error);
-    } finally {
-      setLoading(false);
-    }
-  }, [db]);
-
-  useEffect(() => {
-    loadHabits();
-  }, [loadHabits]);
-
-  const handleAddHabit = async () => {
+  const handleAddHabit = useCallback(async () => {
     // Validate title
     if (!title.trim()) {
       setTitleError("Tiêu đề không được để trống");
@@ -44,31 +41,29 @@ export default function Index() {
     try {
       if (editingHabit) {
         // Edit mode
-        await updateHabit(db, editingHabit.id, title.trim(), description.trim() || undefined);
+        await updateHabitById(editingHabit.id, title.trim(), description.trim() || undefined);
       } else {
         // Add mode
-        await insertHabit(db, title.trim(), description.trim() || undefined);
+        await addHabit(title.trim(), description.trim() || undefined);
       }
       // Reset form
       setTitle("");
       setDescription("");
       setEditingHabit(null);
       setModalVisible(false);
-      // Refresh danh sách
-      await loadHabits();
     } catch (error) {
       console.error("Error saving habit:", error);
       Alert.alert("Lỗi", editingHabit ? "Không thể cập nhật thói quen" : "Không thể thêm thói quen mới");
     }
-  };
+  }, [title, description, editingHabit, addHabit, updateHabitById]);
 
-  const handleOpenModal = () => {
+  const handleOpenModal = useCallback(() => {
     setTitle("");
     setDescription("");
     setTitleError("");
     setEditingHabit(null);
     setModalVisible(true);
-  };
+  }, []);
 
   const handleEditHabit = useCallback((habit: habit) => {
     setTitle(habit.title);
@@ -78,24 +73,22 @@ export default function Index() {
     setModalVisible(true);
   }, []);
 
-  const handleCloseModal = () => {
+  const handleCloseModal = useCallback(() => {
     setModalVisible(false);
     setTitle("");
     setDescription("");
     setTitleError("");
     setEditingHabit(null);
-  };
+  }, []);
 
   const handleToggleDone = useCallback(async (id: number) => {
     try {
-      await toggleDoneToday(db, id);
-      // Refresh danh sách
-      await loadHabits();
+      await toggleDone(id);
     } catch (error) {
       console.error("Error toggling done_today:", error);
       Alert.alert("Lỗi", "Không thể cập nhật trạng thái");
     }
-  }, [db, loadHabits]);
+  }, [toggleDone]);
 
   const handleDeleteHabit = useCallback((habit: habit) => {
     Alert.alert(
@@ -111,9 +104,7 @@ export default function Index() {
           style: "destructive",
           onPress: async () => {
             try {
-              await deleteHabit(db, habit.id);
-              // Refresh danh sách
-              await loadHabits();
+              await removeHabit(habit.id);
             } catch (error) {
               console.error("Error deleting habit:", error);
               Alert.alert("Lỗi", "Không thể xóa thói quen");
@@ -122,136 +113,24 @@ export default function Index() {
         },
       ]
     );
-  }, [db, loadHabits]);
-
-  // API response type (có thể có name hoặc title)
-  type ApiHabit = {
-    name?: string;
-    title?: string;
-    description?: string;
-    active?: number | boolean;
-  };
+  }, [removeHabit]);
 
   const handleImportFromAPI = useCallback(async () => {
-    setImportLoading(true);
-    setImportError(null);
+    await importFromAPI(apiUrl);
+  }, [importFromAPI, apiUrl]);
 
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
     try {
-      // API endpoint mẫu - có thể thay đổi URL này thành API thực tế của bạn
-      const API_URL = "https://jsonplaceholder.typicode.com/posts?_limit=5";
-      
-      const response = await fetch(API_URL);
-      
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      // Parse response từ API
-      const rawData = await response.json();
-      
-      // Map dữ liệu từ API response
-      // API có thể trả về dữ liệu với cấu trúc khác nhau, cần map lại
-      // Ví dụ: { name: "...", active: 1 } hoặc { title: "...", active: true }
-      let apiData: ApiHabit[] = [];
-      
-      if (Array.isArray(rawData)) {
-        // Nếu API trả về array trực tiếp
-        apiData = rawData.map((item: any) => ({
-          name: item.name,
-          title: item.title,
-          description: item.description || item.body,
-          active: item.active !== undefined ? item.active : 1,
-        }));
-      } else if (rawData.data && Array.isArray(rawData.data)) {
-        // Nếu API trả về { data: [...] }
-        apiData = rawData.data.map((item: any) => ({
-          name: item.name,
-          title: item.title,
-          description: item.description || item.body,
-          active: item.active !== undefined ? item.active : 1,
-        }));
-      } else {
-        // Nếu API không trả về đúng format, sử dụng dữ liệu mẫu
-        apiData = [
-          { name: "Tập thể dục buổi sáng", description: "Tập thể dục 30 phút mỗi buổi sáng", active: 1 },
-          { title: "Thiền định", description: "Thiền định 10 phút mỗi ngày", active: 1 },
-          { name: "Ghi nhật ký", description: "Ghi lại những điều biết ơn mỗi ngày", active: 1 },
-          { title: "Học tiếng Anh", description: "Học 20 từ mới mỗi ngày", active: 0 },
-          { name: "Ngủ đủ 8 giờ", description: "Đảm bảo ngủ đủ 8 giờ mỗi đêm", active: 1 },
-        ];
-      }
-
-      // Map dữ liệu từ API: name/title → title, active → active
-      const mappedHabits = apiData.map((item) => ({
-        title: item.title || item.name || "",
-        description: item.description || undefined,
-        active: typeof item.active === "boolean" ? (item.active ? 1 : 0) : (item.active ?? 1),
-      })).filter((item) => item.title.trim() !== ""); // Lọc bỏ các item không có title
-
-      // Lấy danh sách tất cả habits hiện tại (kể cả inactive) để kiểm tra trùng
-      const allCurrentHabits = await db.getAllAsync<habit>(
-        `SELECT id, title, description, active, done_today, created_at FROM habits`
-      );
-      const existingTitles = new Set(allCurrentHabits.map((h) => h.title.toLowerCase().trim()));
-
-      // Lọc bỏ các habits trùng title (so sánh không phân biệt hoa thường)
-      const newHabits = mappedHabits.filter(
-        (habit) => !existingTitles.has(habit.title.toLowerCase().trim())
-      );
-
-      // Insert các habits mới
-      let importedCount = 0;
-      for (const habit of newHabits) {
-        try {
-          await insertHabit(db, habit.title, habit.description);
-          importedCount++;
-        } catch (error) {
-          console.error("Error inserting habit:", error);
-        }
-      }
-
-      // Refresh danh sách
       await loadHabits();
-
-      // Hiển thị thông báo kết quả
-      const skippedCount = mappedHabits.length - newHabits.length;
-      let message = `Đã import thành công ${importedCount} thói quen mới.`;
-      if (skippedCount > 0) {
-        message += ` Bỏ qua ${skippedCount} thói quen trùng lặp.`;
-      }
-      Alert.alert("Thành công", message);
-    } catch (error) {
-      console.error("Error importing from API:", error);
-      const errorMessage = error instanceof Error ? error.message : "Không thể kết nối đến API";
-      setImportError(errorMessage);
-      Alert.alert("Lỗi", `Không thể import từ API: ${errorMessage}`);
     } finally {
-      setImportLoading(false);
+      setRefreshing(false);
     }
-  }, [db, loadHabits]);
-
-  // Filter habits based on search query and active filter
-  const filteredHabits = useMemo(() => {
-    let result = habits;
-
-    // Filter by active status if showActiveOnly is true
-    if (showActiveOnly) {
-      result = result.filter((habit) => habit.active === 1);
-    }
-
-    // Filter by search query (case-insensitive)
-    if (searchQuery.trim()) {
-      const query = searchQuery.trim().toLowerCase();
-      result = result.filter((habit) =>
-        habit.title.toLowerCase().includes(query)
-      );
-    }
-
-    return result;
-  }, [habits, searchQuery, showActiveOnly]);
+  }, [loadHabits]);
 
   const renderItem = useCallback(({ item }: { item: habit }) => {
     const isDone = item.done_today === 1;
+    const isDisabled = loading || importLoading;
     return (
       <View
         style={[
@@ -261,8 +140,9 @@ export default function Index() {
       >
         <TouchableOpacity
           style={styles.itemContent}
-          onPress={() => handleToggleDone(item.id)}
+          onPress={() => !isDisabled && handleToggleDone(item.id)}
           activeOpacity={0.7}
+          disabled={isDisabled}
         >
           <View style={styles.itemHeader}>
             <Text style={[styles.itemTitle, isDone && styles.itemTitleDone]}>
@@ -292,37 +172,57 @@ export default function Index() {
           </View>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.editButton}
-          onPress={() => handleEditHabit(item)}
+          style={[styles.editButton, isDisabled && styles.buttonDisabled]}
+          onPress={() => !isDisabled && handleEditHabit(item)}
           activeOpacity={0.7}
+          disabled={isDisabled}
         >
           <Text style={styles.editButtonText}>Sửa</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.deleteButton}
-          onPress={() => handleDeleteHabit(item)}
+          style={[styles.deleteButton, isDisabled && styles.buttonDisabled]}
+          onPress={() => !isDisabled && handleDeleteHabit(item)}
           activeOpacity={0.7}
+          disabled={isDisabled}
         >
           <Text style={styles.deleteButtonText}>Xóa</Text>
         </TouchableOpacity>
       </View>
     );
-  }, [handleToggleDone, handleEditHabit, handleDeleteHabit]);
+  }, [loading, importLoading, handleToggleDone, handleEditHabit, handleDeleteHabit]);
 
-  const renderEmptyState = () => {
+  const renderEmptyState = useCallback(() => {
     return (
       <View style={styles.emptyContainer}>
+        <View style={styles.emptyIconContainer}>
+          <Text style={styles.emptyIcon}>📋</Text>
+        </View>
+        <Text style={styles.emptyTitle}>Chưa có thói quen nào</Text>
         <Text style={styles.emptyText}>
-          Chưa có thói quen nào, hãy thêm một thói quen mới!
+          {searchQuery.trim() || showActiveOnly
+            ? "Không tìm thấy thói quen phù hợp với bộ lọc của bạn"
+            : "Hãy thêm một thói quen mới để bắt đầu theo dõi!"}
         </Text>
+        {!searchQuery.trim() && !showActiveOnly && (
+          <TouchableOpacity
+            style={styles.emptyActionButton}
+            onPress={handleOpenModal}
+            disabled={loading || importLoading}
+          >
+            <Text style={styles.emptyActionButtonText}>Thêm thói quen đầu tiên</Text>
+          </TouchableOpacity>
+        )}
       </View>
     );
-  };
+  }, [searchQuery, showActiveOnly, loading, importLoading, handleOpenModal]);
 
-  if (loading) {
+  if (loading && !refreshing) {
     return (
       <View style={styles.container}>
-        <Text style={styles.loadingText}>Đang tải...</Text>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#3B82F6" />
+          <Text style={styles.loadingText}>Đang tải...</Text>
+        </View>
       </View>
     );
   }
@@ -336,6 +236,7 @@ export default function Index() {
           value={searchQuery}
           onChangeText={setSearchQuery}
           placeholderTextColor="#9CA3AF"
+          editable={!loading && !importLoading}
         />
         <View style={styles.filterContainer}>
           <Text style={styles.filterLabel}>Chỉ hiển thị active</Text>
@@ -344,17 +245,52 @@ export default function Index() {
             onValueChange={setShowActiveOnly}
             trackColor={{ false: "#D1D5DB", true: "#3B82F6" }}
             thumbColor="#FFFFFF"
+            disabled={loading || importLoading}
           />
         </View>
         <TouchableOpacity
-          style={[styles.importButton, importLoading && styles.importButtonDisabled]}
+          style={styles.apiUrlToggle}
+          onPress={() => setShowApiUrlInput(!showApiUrlInput)}
+          activeOpacity={0.7}
+          disabled={loading || importLoading}
+        >
+          <Text style={styles.apiUrlToggleLabel}>
+            {showApiUrlInput ? "Ẩn" : "Hiện"} URL API tùy chỉnh
+          </Text>
+          <Text style={styles.apiUrlToggleIcon}>
+            {showApiUrlInput ? "▲" : "▼"}
+          </Text>
+        </TouchableOpacity>
+        {showApiUrlInput && (
+          <View style={styles.apiUrlContainer}>
+            <Text style={styles.apiUrlLabel}>URL API (để trống để dùng mặc định)</Text>
+            <TextInput
+              style={styles.apiUrlInput}
+              placeholder="https://jsonplaceholder.typicode.com/posts?_limit=5"
+              value={apiUrl}
+              onChangeText={setApiUrl}
+              placeholderTextColor="#9CA3AF"
+              editable={!loading && !importLoading}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+          </View>
+        )}
+        <TouchableOpacity
+          style={[styles.importButton, (importLoading || loading) && styles.importButtonDisabled]}
           onPress={handleImportFromAPI}
-          disabled={importLoading}
+          disabled={importLoading || loading}
           activeOpacity={0.7}
         >
-          <Text style={styles.importButtonText}>
-            {importLoading ? "Đang import..." : "Import từ API"}
-          </Text>
+          {importLoading ? (
+            <View style={styles.importButtonContent}>
+              <ActivityIndicator size="small" color="#FFFFFF" style={styles.importButtonSpinner} />
+              <Text style={styles.importButtonText}>Đang import...</Text>
+            </View>
+          ) : (
+            <Text style={styles.importButtonText}>Import từ API</Text>
+          )}
         </TouchableOpacity>
         {importError && (
           <View style={styles.errorContainer}>
@@ -370,8 +306,21 @@ export default function Index() {
         contentContainerStyle={
           filteredHabits.length === 0 ? styles.emptyListContainer : styles.listContainer
         }
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={["#3B82F6"]}
+            tintColor="#3B82F6"
+          />
+        }
       />
-      <TouchableOpacity style={styles.addButton} onPress={handleOpenModal}>
+      <TouchableOpacity
+        style={[styles.addButton, (loading || importLoading) && styles.addButtonDisabled]}
+        onPress={handleOpenModal}
+        disabled={loading || importLoading}
+        activeOpacity={0.7}
+      >
         <Text style={styles.addButtonText}>+</Text>
       </TouchableOpacity>
       <Modal
@@ -395,6 +344,7 @@ export default function Index() {
                   setTitle(text);
                   if (titleError) setTitleError("");
                 }}
+                editable={!loading && !importLoading}
               />
               {titleError ? (
                 <Text style={styles.errorText}>{titleError}</Text>
@@ -409,18 +359,21 @@ export default function Index() {
                 onChangeText={setDescription}
                 multiline
                 numberOfLines={3}
+                editable={!loading && !importLoading}
               />
             </View>
             <View style={styles.modalButtons}>
               <TouchableOpacity
                 style={[styles.button, styles.cancelButton]}
                 onPress={handleCloseModal}
+                disabled={loading || importLoading}
               >
                 <Text style={styles.cancelButtonText}>Hủy</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.button, styles.saveButton]}
+                style={[styles.button, styles.saveButton, (loading || importLoading) && styles.buttonDisabled]}
                 onPress={handleAddHabit}
+                disabled={loading || importLoading}
               >
                 <Text style={styles.saveButtonText}>Lưu</Text>
               </TouchableOpacity>
@@ -436,6 +389,12 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#FFFFFF",
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 12,
   },
   searchContainer: {
     padding: 16,
@@ -463,6 +422,46 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: "#374151",
   },
+  apiUrlToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: "#F3F4F6",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+  },
+  apiUrlToggleLabel: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#374151",
+  },
+  apiUrlToggleIcon: {
+    fontSize: 12,
+    color: "#6B7280",
+  },
+  apiUrlContainer: {
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  apiUrlLabel: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#374151",
+    marginBottom: 8,
+  },
+  apiUrlInput: {
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 14,
+    color: "#111827",
+    backgroundColor: "#F9FAFB",
+  },
   importButton: {
     marginTop: 12,
     paddingVertical: 12,
@@ -475,6 +474,14 @@ const styles = StyleSheet.create({
   importButtonDisabled: {
     backgroundColor: "#9CA3AF",
     opacity: 0.6,
+  },
+  importButtonContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  importButtonSpinner: {
+    marginRight: 4,
   },
   importButtonText: {
     fontSize: 16,
@@ -594,17 +601,51 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: "#FFFFFF",
   },
+  buttonDisabled: {
+    opacity: 0.5,
+  },
   emptyContainer: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
     padding: 32,
   },
+  emptyIconContainer: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: "#F3F4F6",
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 16,
+  },
+  emptyIcon: {
+    fontSize: 48,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: "600",
+    color: "#111827",
+    marginBottom: 8,
+    textAlign: "center",
+  },
   emptyText: {
     fontSize: 16,
     color: "#6B7280",
     textAlign: "center",
     lineHeight: 24,
+    marginBottom: 24,
+  },
+  emptyActionButton: {
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 8,
+    backgroundColor: "#3B82F6",
+  },
+  emptyActionButtonText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#FFFFFF",
   },
   loadingText: {
     fontSize: 16,
@@ -626,6 +667,9 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 3.84,
+  },
+  addButtonDisabled: {
+    opacity: 0.5,
   },
   addButtonText: {
     fontSize: 32,
@@ -708,4 +752,3 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
 });
-
