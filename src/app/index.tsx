@@ -1,5 +1,5 @@
-import { View, Text, FlatList, StyleSheet, Modal, TextInput, TouchableOpacity, Alert } from "react-native";
-import { useState, useEffect } from "react";
+import { View, Text, FlatList, StyleSheet, Modal, TextInput, TouchableOpacity, Alert, Switch } from "react-native";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useSQLiteContext } from "expo-sqlite";
 import { getAllHabits, insertHabit, toggleDoneToday, updateHabit, deleteHabit } from "@/db/db";
 import { habit } from "@/types/habit";
@@ -12,9 +12,11 @@ export default function Index() {
   const [description, setDescription] = useState("");
   const [titleError, setTitleError] = useState("");
   const [editingHabit, setEditingHabit] = useState<habit | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showActiveOnly, setShowActiveOnly] = useState(false);
   const db = useSQLiteContext();
 
-  const loadHabits = async () => {
+  const loadHabits = useCallback(async () => {
     try {
       const data = await getAllHabits(db);
       setHabits(data);
@@ -23,11 +25,11 @@ export default function Index() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [db]);
 
   useEffect(() => {
     loadHabits();
-  }, [db]);
+  }, [loadHabits]);
 
   const handleAddHabit = async () => {
     // Validate title
@@ -66,13 +68,13 @@ export default function Index() {
     setModalVisible(true);
   };
 
-  const handleEditHabit = (habit: habit) => {
+  const handleEditHabit = useCallback((habit: habit) => {
     setTitle(habit.title);
     setDescription(habit.description || "");
     setTitleError("");
     setEditingHabit(habit);
     setModalVisible(true);
-  };
+  }, []);
 
   const handleCloseModal = () => {
     setModalVisible(false);
@@ -82,7 +84,7 @@ export default function Index() {
     setEditingHabit(null);
   };
 
-  const handleToggleDone = async (id: number) => {
+  const handleToggleDone = useCallback(async (id: number) => {
     try {
       await toggleDoneToday(db, id);
       // Refresh danh sách
@@ -91,9 +93,9 @@ export default function Index() {
       console.error("Error toggling done_today:", error);
       Alert.alert("Lỗi", "Không thể cập nhật trạng thái");
     }
-  };
+  }, [db, loadHabits]);
 
-  const handleDeleteHabit = (habit: habit) => {
+  const handleDeleteHabit = useCallback((habit: habit) => {
     Alert.alert(
       "Xác nhận xóa",
       `Bạn có chắc chắn muốn xóa thói quen "${habit.title}"?`,
@@ -118,9 +120,29 @@ export default function Index() {
         },
       ]
     );
-  };
+  }, [db, loadHabits]);
 
-  const renderItem = ({ item }: { item: habit }) => {
+  // Filter habits based on search query and active filter
+  const filteredHabits = useMemo(() => {
+    let result = habits;
+
+    // Filter by active status if showActiveOnly is true
+    if (showActiveOnly) {
+      result = result.filter((habit) => habit.active === 1);
+    }
+
+    // Filter by search query (case-insensitive)
+    if (searchQuery.trim()) {
+      const query = searchQuery.trim().toLowerCase();
+      result = result.filter((habit) =>
+        habit.title.toLowerCase().includes(query)
+      );
+    }
+
+    return result;
+  }, [habits, searchQuery, showActiveOnly]);
+
+  const renderItem = useCallback(({ item }: { item: habit }) => {
     const isDone = item.done_today === 1;
     return (
       <View
@@ -177,7 +199,7 @@ export default function Index() {
         </TouchableOpacity>
       </View>
     );
-  };
+  }, [handleToggleDone, handleEditHabit, handleDeleteHabit]);
 
   const renderEmptyState = () => {
     return (
@@ -199,13 +221,31 @@ export default function Index() {
 
   return (
     <View style={styles.container}>
+      <View style={styles.searchContainer}>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Tìm kiếm thói quen..."
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholderTextColor="#9CA3AF"
+        />
+        <View style={styles.filterContainer}>
+          <Text style={styles.filterLabel}>Chỉ hiển thị active</Text>
+          <Switch
+            value={showActiveOnly}
+            onValueChange={setShowActiveOnly}
+            trackColor={{ false: "#D1D5DB", true: "#3B82F6" }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+      </View>
       <FlatList
-        data={habits}
+        data={filteredHabits}
         renderItem={renderItem}
         keyExtractor={(item) => item.id.toString()}
         ListEmptyComponent={renderEmptyState}
         contentContainerStyle={
-          habits.length === 0 ? styles.emptyListContainer : styles.listContainer
+          filteredHabits.length === 0 ? styles.emptyListContainer : styles.listContainer
         }
       />
       <TouchableOpacity style={styles.addButton} onPress={handleOpenModal}>
@@ -273,6 +313,32 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#FFFFFF",
+  },
+  searchContainer: {
+    padding: 16,
+    backgroundColor: "#FFFFFF",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E5E7EB",
+  },
+  searchInput: {
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 16,
+    color: "#111827",
+    backgroundColor: "#F9FAFB",
+    marginBottom: 12,
+  },
+  filterContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  filterLabel: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#374151",
   },
   listContainer: {
     padding: 16,
