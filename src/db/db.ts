@@ -88,3 +88,16 @@ export const updateHabit = async (
     )
 }
 
+/**
+ * Xóa habit khỏi database (DELETE)
+ */
+export const deleteHabit = async (
+    db: SQLiteDatabase,
+    id: number
+): Promise<void> => {
+    await db.runAsync(
+        `DELETE FROM habits WHERE id = ?`,
+        [id]
+    )
+}
+

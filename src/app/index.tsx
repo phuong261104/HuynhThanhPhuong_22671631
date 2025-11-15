@@ -1,7 +1,7 @@
 import { View, Text, FlatList, StyleSheet, Modal, TextInput, TouchableOpacity, Alert } from "react-native";
 import { useState, useEffect } from "react";
 import { useSQLiteContext } from "expo-sqlite";
-import { getAllHabits, insertHabit, toggleDoneToday, updateHabit } from "@/db/db";
+import { getAllHabits, insertHabit, toggleDoneToday, updateHabit, deleteHabit } from "@/db/db";
 import { habit } from "@/types/habit";
 
 export default function Index() {
@@ -93,6 +93,33 @@ export default function Index() {
     }
   };
 
+  const handleDeleteHabit = (habit: habit) => {
+    Alert.alert(
+      "Xác nhận xóa",
+      `Bạn có chắc chắn muốn xóa thói quen "${habit.title}"?`,
+      [
+        {
+          text: "Hủy",
+          style: "cancel",
+        },
+        {
+          text: "Xóa",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await deleteHabit(db, habit.id);
+              // Refresh danh sách
+              await loadHabits();
+            } catch (error) {
+              console.error("Error deleting habit:", error);
+              Alert.alert("Lỗi", "Không thể xóa thói quen");
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const renderItem = ({ item }: { item: habit }) => {
     const isDone = item.done_today === 1;
     return (
@@ -140,6 +167,13 @@ export default function Index() {
           activeOpacity={0.7}
         >
           <Text style={styles.editButtonText}>Sửa</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.deleteButton}
+          onPress={() => handleDeleteHabit(item)}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.deleteButtonText}>Xóa</Text>
         </TouchableOpacity>
       </View>
     );
@@ -329,6 +363,18 @@ const styles = StyleSheet.create({
     marginLeft: 12,
   },
   editButtonText: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#FFFFFF",
+  },
+  deleteButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    backgroundColor: "#EF4444",
+    marginLeft: 8,
+  },
+  deleteButtonText: {
     fontSize: 14,
     fontWeight: "500",
     color: "#FFFFFF",
