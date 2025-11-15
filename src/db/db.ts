@@ -44,3 +44,19 @@ export const getAllHabits = async (db: SQLiteDatabase): Promise<habit[]> => {
     return habits || []
 }
 
+/**
+ * Thêm habit mới vào database
+ */
+export const insertHabit = async (
+    db: SQLiteDatabase,
+    title: string,
+    description?: string
+): Promise<number> => {
+    const now = Date.now()
+    const result = await db.runAsync(
+        `INSERT INTO habits (title, description, active, done_today, created_at) VALUES (?, ?, 1, 0, ?)`,
+        [title, description || null, now]
+    )
+    return result.lastInsertRowId
+}
+

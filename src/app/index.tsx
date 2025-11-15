@@ -1,28 +1,68 @@
-import { View, Text, FlatList, StyleSheet } from "react-native";
+import { View, Text, FlatList, StyleSheet, Modal, TextInput, TouchableOpacity, Alert } from "react-native";
 import { useState, useEffect } from "react";
 import { useSQLiteContext } from "expo-sqlite";
-import { getAllHabits } from "@/db/db";
+import { getAllHabits, insertHabit } from "@/db/db";
 import { habit } from "@/types/habit";
 
 export default function Index() {
   const [habits, setHabits] = useState<habit[]>([]);
   const [loading, setLoading] = useState(true);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [titleError, setTitleError] = useState("");
   const db = useSQLiteContext();
 
-  useEffect(() => {
-    const loadHabits = async () => {
-      try {
-        const data = await getAllHabits(db);
-        setHabits(data);
-      } catch (error) {
-        console.error("Error loading habits:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
+  const loadHabits = async () => {
+    try {
+      const data = await getAllHabits(db);
+      setHabits(data);
+    } catch (error) {
+      console.error("Error loading habits:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  useEffect(() => {
     loadHabits();
   }, [db]);
+
+  const handleAddHabit = async () => {
+    // Validate title
+    if (!title.trim()) {
+      setTitleError("Tiêu đề không được để trống");
+      return;
+    }
+
+    setTitleError("");
+    try {
+      await insertHabit(db, title.trim(), description.trim() || undefined);
+      // Reset form
+      setTitle("");
+      setDescription("");
+      setModalVisible(false);
+      // Refresh danh sách
+      await loadHabits();
+    } catch (error) {
+      console.error("Error adding habit:", error);
+      Alert.alert("Lỗi", "Không thể thêm thói quen mới");
+    }
+  };
+
+  const handleOpenModal = () => {
+    setTitle("");
+    setDescription("");
+    setTitleError("");
+    setModalVisible(true);
+  };
+
+  const handleCloseModal = () => {
+    setModalVisible(false);
+    setTitle("");
+    setDescription("");
+    setTitleError("");
+  };
 
   const renderItem = ({ item }: { item: habit }) => {
     return (
@@ -77,6 +117,61 @@ export default function Index() {
           habits.length === 0 ? styles.emptyListContainer : styles.listContainer
         }
       />
+      <TouchableOpacity style={styles.addButton} onPress={handleOpenModal}>
+        <Text style={styles.addButtonText}>+</Text>
+      </TouchableOpacity>
+      <Modal
+        visible={modalVisible}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={handleCloseModal}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Thêm thói quen mới</Text>
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>Tiêu đề *</Text>
+              <TextInput
+                style={[styles.input, titleError && styles.inputError]}
+                placeholder="Nhập tiêu đề thói quen"
+                value={title}
+                onChangeText={(text) => {
+                  setTitle(text);
+                  if (titleError) setTitleError("");
+                }}
+              />
+              {titleError ? (
+                <Text style={styles.errorText}>{titleError}</Text>
+              ) : null}
+            </View>
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>Mô tả (tùy chọn)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Nhập mô tả thói quen"
+                value={description}
+                onChangeText={setDescription}
+                multiline
+                numberOfLines={3}
+              />
+            </View>
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={[styles.button, styles.cancelButton]}
+                onPress={handleCloseModal}
+              >
+                <Text style={styles.cancelButtonText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.button, styles.saveButton]}
+                onPress={handleAddHabit}
+              >
+                <Text style={styles.saveButtonText}>Lưu</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -150,6 +245,102 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: "#6B7280",
     textAlign: "center",
+  },
+  addButton: {
+    position: "absolute",
+    bottom: 24,
+    right: 24,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: "#3B82F6",
+    justifyContent: "center",
+    alignItems: "center",
+    elevation: 4,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+  },
+  addButtonText: {
+    fontSize: 32,
+    color: "#FFFFFF",
+    fontWeight: "300",
+    lineHeight: 32,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  modalContent: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 24,
+    width: "90%",
+    maxWidth: 400,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "600",
+    color: "#111827",
+    marginBottom: 20,
+  },
+  formGroup: {
+    marginBottom: 16,
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#374151",
+    marginBottom: 8,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 16,
+    color: "#111827",
+    backgroundColor: "#FFFFFF",
+  },
+  inputError: {
+    borderColor: "#EF4444",
+  },
+  errorText: {
+    fontSize: 12,
+    color: "#EF4444",
+    marginTop: 4,
+  },
+  modalButtons: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    marginTop: 24,
+  },
+  button: {
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 8,
+    minWidth: 80,
+    alignItems: "center",
+  },
+  cancelButton: {
+    backgroundColor: "#F3F4F6",
+    marginRight: 12,
+  },
+  cancelButtonText: {
+    fontSize: 16,
+    fontWeight: "500",
+    color: "#374151",
+  },
+  saveButton: {
+    backgroundColor: "#3B82F6",
+  },
+  saveButtonText: {
+    fontSize: 16,
+    fontWeight: "500",
+    color: "#FFFFFF",
   },
 });
 

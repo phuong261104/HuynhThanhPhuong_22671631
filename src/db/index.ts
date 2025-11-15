@@ -1,2 +1,2 @@
-// Export initTable và getAllHabits từ db.ts cho Habit Tracker
-export { initTable, getAllHabits } from "./db"
+// Export initTable, getAllHabits và insertHabit từ db.ts cho Habit Tracker
+export { initTable, getAllHabits, insertHabit } from "./db"
